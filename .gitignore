@@ -86,3 +86,12 @@ submodules/TelegramApi/ObjC/SwiftPMGenerated/
 submodules/TelegramApi/Tests/SwiftPMGenerated/
 /Telegram.app/
 build/accessibility/
+.serena
+/.serena/
+docs/work/
+/docs/work/*
+docs/work/*
+/docs/work/**
+docs/work/**
+# Retired upstream submodule checkout; retained locally after the tlottie migration.
+/submodules/rlottie/rlottie/

@@ -35,6 +35,8 @@ swift_library(
 swift_test(
     name = "MTProtoRustEngineMappingTests",
     srcs = glob(["Tests/MTProtoRustEngineMappingTests/**/*.swift"]),
+    # Queue coverage scans the bridge sources at runtime.
+    data = glob(["Sources/MTProtoRustEngine/**/*.swift"]),
     copts = [
         "-warnings-as-errors",
     ],

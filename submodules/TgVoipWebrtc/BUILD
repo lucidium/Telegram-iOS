@@ -129,6 +129,7 @@ genrule(
 sources = glob([
     "Sources/**/*.m",
     "Sources/**/*.mm",
+    "Sources/BroadcastPlayback/*.cpp",
     "Sources/**/*.h",
     "tgcalls/tgcalls/**/*.h",
     "tgcalls/tgcalls/**/*.hpp",
@@ -156,11 +157,15 @@ sources = glob([
     "tgcalls/tgcalls/platform/darwin/TGCMIOCapturer.*",
     "tgcalls/tgcalls/platform/darwin/VideoCMIOCapture.*",
     "tgcalls/tgcalls/desktop_capturer/**",
+    # Optional AV1 is disabled; exclude both the native decoder and its ObjC wrapper.
+    "tgcalls/tgcalls/platform/darwin/Av1VideoToolboxDecoder.cpp",
+    "tgcalls/tgcalls/platform/darwin/TGRTCVideoDecoderAV1.mm",
 ])
 
 sources = glob([
     "Sources/**/*.m",
     "Sources/**/*.mm",
+    "Sources/BroadcastPlayback/*.cpp",
     "Sources/**/*.h",
     "tgcalls/tgcalls/**/*.h",
     "tgcalls/tgcalls/**/*.hpp",
@@ -192,6 +197,9 @@ sources = glob([
     "tgcalls/tgcalls/platform/darwin/TGCMIOCapturer.*",
     "tgcalls/tgcalls/platform/darwin/VideoCMIOCapture.*",
     "tgcalls/tgcalls/desktop_capturer/**",
+    # Optional AV1 is disabled; exclude both the native decoder and its ObjC wrapper.
+    "tgcalls/tgcalls/platform/darwin/Av1VideoToolboxDecoder.cpp",
+    "tgcalls/tgcalls/platform/darwin/TGRTCVideoDecoderAV1.mm",
 ]) + [
     "tgcalls/tgcalls/Manager.cpp",
     "tgcalls/tgcalls/MediaManager.cpp",
@@ -215,20 +223,16 @@ sources = glob([
     "tgcalls/tgcalls/VideoCaptureInterface.cpp",
     "tgcalls/tgcalls/VideoCaptureInterfaceImpl.cpp",
 
-    "tgcalls/tgcalls/group/AudioStreamingPart.cpp",
-    "tgcalls/tgcalls/group/AudioStreamingPartInternal.cpp",
-    "tgcalls/tgcalls/group/AudioStreamingPartPersistentDecoder.cpp",
-    "tgcalls/tgcalls/group/AVIOContextImpl.cpp",
+    "tgcalls/tgcalls/group/GroupExternalAudio.cpp",
+    "tgcalls/tgcalls/group/ScreencastSendParameters.cpp",
     "tgcalls/tgcalls/group/GroupAudioCapturePostProcessor.cpp",
     "tgcalls/tgcalls/group/GroupFrameTransformer.cpp",
     "tgcalls/tgcalls/group/GroupInstanceCustomImpl.cpp",
     "tgcalls/tgcalls/group/GroupInstanceReferenceImpl.cpp",
     "tgcalls/tgcalls/group/GroupJoinPayloadInternal.cpp",
     "tgcalls/tgcalls/group/GroupNetworkManager.cpp",
-    "tgcalls/tgcalls/group/StreamingMediaContext.cpp",
-    "tgcalls/tgcalls/group/StreamingAudioRenderer.cpp",
-    "tgcalls/tgcalls/group/VideoStreamingPart.cpp",
 
+    "tgcalls/tgcalls/v2/VideoStatsLog.cpp",
     "tgcalls/tgcalls/v2/ContentNegotiation.cpp",
     "tgcalls/tgcalls/v2/DirectNetworkingImpl.cpp",
     "tgcalls/tgcalls/v2/ExternalSignalingConnection.cpp",
@@ -395,7 +399,35 @@ cc_test(
 
 cc_test(
     name = "streaming_audio_renderer_test",
-    srcs = ["tgcalls/tgcalls/group/StreamingAudioRendererTest.cpp"],
+    srcs = ["tests/StreamingAudioRendererTest.cpp"],
+    includes = ["."],
+    copts = [
+        "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
+        "-Ithird-party/webrtc/webrtc",
+        "-Ithird-party/webrtc/dependencies",
+        "-Ithird-party/webrtc/absl",
+        "-Ithird-party/libyuv",
+        "-DRTC_ENABLE_VP9",
+        "-DNDEBUG",
+        "-std=c++17",
+        "-w",
+    ] + select({
+        "@platforms//os:linux": ["-DWEBRTC_LINUX", "-DWEBRTC_POSIX"],
+        "//conditions:default": ["-DWEBRTC_MAC", "-DWEBRTC_POSIX"],
+    }),
+    linkopts = select({
+        "@platforms//os:linux": ["-lpthread", "-lm", "-ldl"],
+        "//conditions:default": ["-framework", "CoreFoundation", "-framework", "Security"],
+    }),
+    deps = [":tgcalls_core"],
+)
+
+cc_test(
+    name = "group_broadcast_context_test",
+    srcs = ["tests/GroupBroadcastContextTest.cpp"],
+    data = ["//submodules/TgVoipWebrtc/tgcalls/tools/go_sfu:broadcast_fixtures"],
+    args = ["submodules/TgVoipWebrtc/tgcalls/tools/go_sfu/testdata/broadcast/unified_q0_00.mp4"],
+    includes = ["."],
     copts = [
         "-I{}/tgcalls/tgcalls".format("submodules/TgVoipWebrtc"),
         "-Ithird-party/webrtc/webrtc",
@@ -446,6 +478,8 @@ cc_test(
 cc_library(
     name = "tgcalls_core",
     srcs = glob([
+        "Sources/BroadcastPlayback/*.cpp",
+        "Sources/BroadcastPlayback/*.h",
         "tgcalls/tgcalls/**/*.h",
         "tgcalls/tgcalls/**/*.hpp",
         "tgcalls/tgcalls/platform/fake/**/*.cpp",
@@ -482,20 +516,16 @@ cc_library(
         "tgcalls/tgcalls/VideoCaptureInterface.cpp",
         "tgcalls/tgcalls/VideoCaptureInterfaceImpl.cpp",
 
-        "tgcalls/tgcalls/group/AudioStreamingPart.cpp",
-        "tgcalls/tgcalls/group/AudioStreamingPartInternal.cpp",
-        "tgcalls/tgcalls/group/AudioStreamingPartPersistentDecoder.cpp",
-        "tgcalls/tgcalls/group/AVIOContextImpl.cpp",
+        "tgcalls/tgcalls/group/GroupExternalAudio.cpp",
+        "tgcalls/tgcalls/group/ScreencastSendParameters.cpp",
         "tgcalls/tgcalls/group/GroupAudioCapturePostProcessor.cpp",
         "tgcalls/tgcalls/group/GroupFrameTransformer.cpp",
         "tgcalls/tgcalls/group/GroupInstanceCustomImpl.cpp",
         "tgcalls/tgcalls/group/GroupInstanceReferenceImpl.cpp",
         "tgcalls/tgcalls/group/GroupJoinPayloadInternal.cpp",
         "tgcalls/tgcalls/group/GroupNetworkManager.cpp",
-        "tgcalls/tgcalls/group/StreamingMediaContext.cpp",
-        "tgcalls/tgcalls/group/StreamingAudioRenderer.cpp",
-        "tgcalls/tgcalls/group/VideoStreamingPart.cpp",
 
+        "tgcalls/tgcalls/v2/VideoStatsLog.cpp",
         "tgcalls/tgcalls/v2/ContentNegotiation.cpp",
         "tgcalls/tgcalls/v2/DirectNetworkingImpl.cpp",
         "tgcalls/tgcalls/v2/ExternalSignalingConnection.cpp",
@@ -521,7 +551,7 @@ cc_library(
         "tgcalls/tgcalls/v2/SignalingEncryption.cpp",
         "tgcalls/tgcalls/v2/SignalingSctpConnection.cpp",
         "tgcalls/tgcalls/v2/SignalingTranslator.cpp",
-    "tgcalls/tgcalls/v2/CustomDcSctpSocket.cpp",
+        "tgcalls/tgcalls/v2/CustomDcSctpSocket.cpp",
     ],
     copts = [
         "-I{}/tgcalls/tgcalls".format(package_name()),

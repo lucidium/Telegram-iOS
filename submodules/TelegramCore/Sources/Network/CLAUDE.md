@@ -54,3 +54,20 @@ None of this shows up as a build error:
 - **A refreshed file reference is not kept across fetches:** each fetch of a file starts from its caller's reference.
   The refresh log line says "again in this process" when one resource is refreshed twice, the evidence for whether a
   cache is worth building.
+
+## Fork WSS relay (`tg://wssproxy`)
+
+The fork's `.webSocketRelay(path:token:)` is a separate protocol from upstream `.web`:
+`URLSessionWebSocketTask` carries secretless padded-intermediate Obfuscated2, with the bearer
+token only in the HTTPS upgrade header. It uses `makeWebSocketTcpConnectionInterface`; preserve
+the WEB carrier's separate factory, demand management and fail-closed transport selection.
+
+Persistence on the fork writes WSS as `_t = 4`. The 12.9.2 fork used `_t = 2`, which
+upstream later assigned to WEB. Decode 2 with either `webSocketPath` or `webSocketToken` as legacy
+WSS; otherwise decode upstream WEB. WEB root/base-path records keep types 2/3. Compatibility
+coverage lives in `TelegramCore/Tests/ProxyServerSettingsTests.swift`, alongside the existing
+upstream `ProxySettingsTests.swift`; transport/startup coverage is `WebSocketTcpConnectionInterfaceTests.swift`.
+
+WSS requires MtProtoKit. The Rust factory declines it at launch. If WSS is enabled while Rust
+is already running, Rust stays disconnected until restart (never sends SOCKS5 to the relay);
+iOS still follows upstream's launch-time engine selection policy.

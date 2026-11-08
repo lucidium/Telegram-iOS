@@ -3,7 +3,7 @@
 #import "MediaUtils.h"
 
 #include "StaticThreads.h"
-#include "group/StreamingMediaContext.h"
+#include "BroadcastPlayback/StreamingMediaContext.h"
 
 #include "api/video/video_sink_interface.h"
 #include "sdk/objc/native/src/objc_frame_buffer.h"

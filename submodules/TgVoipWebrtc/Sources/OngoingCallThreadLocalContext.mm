@@ -1,3 +1,4 @@
+#include "BroadcastPlayback/GroupBroadcastContext.h"
 #import <TgVoipWebrtc/OngoingCallThreadLocalContext.h>
 #include <cstdint>
 
@@ -2568,6 +2569,7 @@ private:
     id<OngoingCallThreadLocalContextQueueWebrtc> _queue;
 
     std::unique_ptr<tgcalls::GroupInstanceInterface> _instance;
+    std::shared_ptr<tgcalls::GroupBroadcastContext> _broadcastContext;
     OngoingCallThreadLocalContextVideoCapturer *_videoCapturer;
 
     void (^_networkStateUpdated)(GroupCallNetworkState);
@@ -2696,57 +2698,8 @@ useReferenceImpl:(bool)useReferenceImpl {
         }
 
         __weak GroupCallThreadLocalContext *weakSelf = self;
-        tgcalls::GroupInstanceDescriptor descriptor = (tgcalls::GroupInstanceDescriptor){
+        tgcalls::StreamingMediaContext::StreamingMediaContextArguments broadcastArguments = {
             .threads = tgcalls::StaticThreads::getThreads(),
-            .config = config,
-            .statsLogPath = statsLogPathValue,
-            .networkStateUpdated = [weakSelf, queue, networkStateUpdated](tgcalls::GroupNetworkState networkState) {
-                [queue dispatch:^{
-                    __strong GroupCallThreadLocalContext *strongSelf = weakSelf;
-                    if (strongSelf == nil) {
-                        return;
-                    }
-                    GroupCallNetworkState mappedState;
-                    mappedState.isConnected = networkState.isConnected;
-                    mappedState.isTransitioningFromBroadcastToRtc = networkState.isTransitioningFromBroadcastToRtc;
-                    mappedState.isBroadcast = networkState.connectionMode == tgcalls::GroupConnectionMode::GroupConnectionModeBroadcast;
-                    networkStateUpdated(mappedState);
-                }];
-            },
-            .signalBarsUpdated = [weakSelf, queue](int value) {
-                [queue dispatch:^{
-                    __strong GroupCallThreadLocalContext *strongSelf = weakSelf;
-                    if (strongSelf) {
-                        strongSelf->_signalBars = value;
-                        if (strongSelf->_signalBarsChanged) {
-                            strongSelf->_signalBarsChanged(value);
-                        }
-                    }
-                }];
-            },
-            .audioLevelsUpdated = [audioLevelsUpdated](tgcalls::GroupLevelsUpdate const &levels) {
-                NSMutableArray *result = [[NSMutableArray alloc] init];
-                for (auto &it : levels.updates) {
-                    [result addObject:@(it.ssrc)];
-                    auto level = it.value.level;
-                    if (it.value.isMuted) {
-                        level = 0.0;
-                    }
-                    [result addObject:@(level)];
-                    [result addObject:@(it.value.voice)];
-                }
-                audioLevelsUpdated(result);
-            },
-            .ssrcActivityUpdated = [activityUpdated](tgcalls::GroupActivitiesUpdate const &update) {
-                NSMutableArray *result = [[NSMutableArray alloc] init];
-                for (auto &it : update.updates) {
-                    [result addObject:@(it.ssrc)];
-                }
-                activityUpdated(result);
-            },
-            .initialInputDeviceId = inputDeviceId.UTF8String,
-            .initialOutputDeviceId = outputDeviceId.UTF8String,
-            .videoCapture = [_videoCapturer getInterface],
             .requestCurrentTime = [requestCurrentTime](std::function<void(int64_t)> completion) {
                 id<OngoingGroupCallBroadcastPartTask> task = requestCurrentTime(^(int64_t result) {
                     completion(result);
@@ -2842,6 +2795,63 @@ useReferenceImpl:(bool)useReferenceImpl {
                 });
                 return std::make_shared<BroadcastPartTaskImpl>(task);
             },
+            .updateAudioLevel = [audioLevelsUpdated](uint32_t ssrc, float level, bool voice) {
+                audioLevelsUpdated(@[@(ssrc), @(level), @(voice)]);
+            }
+        };
+        _broadcastContext = std::make_shared<tgcalls::GroupBroadcastContext>(std::move(broadcastArguments));
+        tgcalls::GroupInstanceDescriptor descriptor = (tgcalls::GroupInstanceDescriptor){
+            .threads = tgcalls::StaticThreads::getThreads(),
+            .config = config,
+            .statsLogPath = statsLogPathValue,
+            .networkStateUpdated = [weakSelf, queue, networkStateUpdated](tgcalls::GroupNetworkState networkState) {
+                [queue dispatch:^{
+                    __strong GroupCallThreadLocalContext *strongSelf = weakSelf;
+                    if (strongSelf == nil || !strongSelf->_instance) {
+                        return;
+                    }
+                    GroupCallNetworkState mappedState;
+                    strongSelf->_broadcastContext->updateRtcConnected(networkState.isConnected);
+                    mappedState.isConnected = strongSelf->_broadcastContext->isConnected();
+                    mappedState.isTransitioningFromBroadcastToRtc = strongSelf->_broadcastContext->isTransitioningToRtc();
+                    mappedState.isBroadcast = strongSelf->_broadcastContext->isBroadcast();
+                    networkStateUpdated(mappedState);
+                }];
+            },
+            .signalBarsUpdated = [weakSelf, queue](int value) {
+                [queue dispatch:^{
+                    __strong GroupCallThreadLocalContext *strongSelf = weakSelf;
+                    if (strongSelf) {
+                        strongSelf->_signalBars = value;
+                        if (strongSelf->_signalBarsChanged) {
+                            strongSelf->_signalBarsChanged(value);
+                        }
+                    }
+                }];
+            },
+            .audioLevelsUpdated = [audioLevelsUpdated](tgcalls::GroupLevelsUpdate const &levels) {
+                NSMutableArray *result = [[NSMutableArray alloc] init];
+                for (auto &it : levels.updates) {
+                    [result addObject:@(it.ssrc)];
+                    auto level = it.value.level;
+                    if (it.value.isMuted) {
+                        level = 0.0;
+                    }
+                    [result addObject:@(level)];
+                    [result addObject:@(it.value.voice)];
+                }
+                audioLevelsUpdated(result);
+            },
+            .ssrcActivityUpdated = [activityUpdated](tgcalls::GroupActivitiesUpdate const &update) {
+                NSMutableArray *result = [[NSMutableArray alloc] init];
+                for (auto &it : update.updates) {
+                    [result addObject:@(it.ssrc)];
+                }
+                activityUpdated(result);
+            },
+            .initialInputDeviceId = inputDeviceId.UTF8String,
+            .initialOutputDeviceId = outputDeviceId.UTF8String,
+            .videoCapture = [_videoCapturer getInterface],
             .outgoingAudioBitrateKbit = outgoingAudioBitrateKbit,
             .disableOutgoingAudioProcessing = disableOutgoingAudioProcessing,
             .disableAudioInput = disableAudioInput,
@@ -2923,17 +2933,14 @@ useReferenceImpl:(bool)useReferenceImpl {
                 }];
             },
             .e2eEncryptDecrypt = mappedEncryptDecrypt,
-            .isConference = isConference
+            .isConference = isConference,
+            .onPlayoutFrame = [broadcast = _broadcastContext](int16_t *samples, size_t count, size_t channels, uint32_t rate) {
+                broadcast->render(samples, count, channels, rate);
+            }
         };
-        if (_videoContentType == tgcalls::VideoContentType::Screencast && !useReferenceImpl) {
-            // The screencast context has no microphone. Its audio is the app-audio stream
-            // handed over by the broadcast extension (addExternalAudioData), which
-            // GroupInstanceCustomImpl consumes through its FakeAudioDeviceModule — and it
-            // only creates that module when no audio device hook is supplied. A real
-            // AudioDeviceModuleIOS with recording disabled never delivers capture frames,
-            // so with the hooks set the injected samples were buffered and never sent
-            // (bugs.telegram.org/c/22966). GroupInstanceReferenceImpl has no such branch and
-            // ignores external audio altogether, so this applies to the custom impl only.
+        if (_videoContentType == tgcalls::VideoContentType::Screencast) {
+            // Screen-share audio comes from addExternalAudioData, through each engine's
+            // FakeAudioDeviceModule. A recording-disabled microphone ADM cannot consume it.
             descriptor.createAudioDeviceModule = nullptr;
             descriptor.createWrappedAudioDeviceModule = nullptr;
         }
@@ -2957,6 +2964,7 @@ useReferenceImpl:(bool)useReferenceImpl {
 }
 
 - (void)stop:(void (^ _Nullable)())completion {
+    _broadcastContext->stop();
     if (_currentAudioDeviceModuleThread) {
         auto currentAudioDeviceModule = _currentAudioDeviceModule;
         _currentAudioDeviceModule = nullptr;
@@ -3002,26 +3010,20 @@ useReferenceImpl:(bool)useReferenceImpl {
 
 - (void)setConnectionMode:(OngoingCallConnectionMode)connectionMode keepBroadcastConnectedIfWasEnabled:(bool)keepBroadcastConnectedIfWasEnabled isUnifiedBroadcast:(bool)isUnifiedBroadcast {
     if (_instance) {
-        tgcalls::GroupConnectionMode mappedConnectionMode;
-        switch (connectionMode) {
-            case OngoingCallConnectionModeNone: {
-                mappedConnectionMode = tgcalls::GroupConnectionMode::GroupConnectionModeNone;
-                break;
-            }
-            case OngoingCallConnectionModeRtc: {
-                mappedConnectionMode = tgcalls::GroupConnectionMode::GroupConnectionModeRtc;
-                break;
-            }
-            case OngoingCallConnectionModeBroadcast: {
-                mappedConnectionMode = tgcalls::GroupConnectionMode::GroupConnectionModeBroadcast;
-                break;
-            }
-            default: {
-                mappedConnectionMode = tgcalls::GroupConnectionMode::GroupConnectionModeNone;
-                break;
-            }
+        using Mode = tgcalls::GroupBroadcastContext::Mode;
+        Mode mode = Mode::None;
+        if (connectionMode == OngoingCallConnectionModeRtc) {
+            mode = Mode::Rtc;
+        } else if (connectionMode == OngoingCallConnectionModeBroadcast) {
+            mode = Mode::Broadcast;
         }
-        _instance->setConnectionMode(mappedConnectionMode, keepBroadcastConnectedIfWasEnabled, isUnifiedBroadcast);
+        _broadcastContext->setMode(mode, keepBroadcastConnectedIfWasEnabled, isUnifiedBroadcast);
+        _instance->setConnectionMode(mode == Mode::Rtc ? tgcalls::GroupConnectionMode::GroupConnectionModeRtc : tgcalls::GroupConnectionMode::GroupConnectionModeNone);
+        GroupCallNetworkState state;
+        state.isConnected = _broadcastContext->isConnected();
+        state.isTransitioningFromBroadcastToRtc = _broadcastContext->isTransitioningToRtc();
+        state.isBroadcast = _broadcastContext->isBroadcast();
+        _networkStateUpdated(state);
     }
 }
 
@@ -3082,6 +3084,7 @@ useReferenceImpl:(bool)useReferenceImpl {
 - (void)setVolumeForSsrc:(uint32_t)ssrc volume:(double)volume {
     if (_instance) {
         _instance->setVolume(ssrc, volume);
+        _broadcastContext->setVolume(ssrc, volume);
     }
 }
 
@@ -3137,6 +3140,7 @@ useReferenceImpl:(bool)useReferenceImpl {
             }
             mappedChannels.push_back(std::move(description));
         }
+        _broadcastContext->setVideoChannels(mappedChannels);
         _instance->setRequestedVideoChannels(std::move(mappedChannels));
     }
 }
@@ -3180,6 +3184,7 @@ useReferenceImpl:(bool)useReferenceImpl {
                     __strong GroupCallThreadLocalContext *strongSelf = weakSelf;
                     if (strongSelf && strongSelf->_instance) {
                         strongSelf->_instance->addIncomingVideoOutput(endpointId.UTF8String, sink);
+                        strongSelf->_broadcastContext->addVideoSink(endpointId.UTF8String, sink);
                     }
                 }];
 
@@ -3209,8 +3214,10 @@ useReferenceImpl:(bool)useReferenceImpl {
                     __strong GroupCallThreadLocalContext *strongSelf = weakSelf;
                     if (strongSelf && strongSelf->_instance) {
                         strongSelf->_instance->addIncomingVideoOutput(endpointId.UTF8String, sink);
+                        strongSelf->_broadcastContext->addVideoSink(endpointId.UTF8String, sink);
                         if (cloneSink) {
                             strongSelf->_instance->addIncomingVideoOutput(endpointId.UTF8String, cloneSink);
+                            strongSelf->_broadcastContext->addVideoSink(endpointId.UTF8String, cloneSink);
                         }
                     }
                 }];
@@ -3230,6 +3237,7 @@ useReferenceImpl:(bool)useReferenceImpl {
 
     if (_instance) {
         _instance->addIncomingVideoOutput(endpointId.UTF8String, [storedSink sink]);
+        _broadcastContext->addVideoSink(endpointId.UTF8String, [storedSink sink]);
     }
 
     __weak GroupCallThreadLocalContext *weakSelf = self;

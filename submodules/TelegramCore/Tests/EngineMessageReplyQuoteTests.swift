@@ -6,7 +6,7 @@ import TelegramApi
 final class EngineMessageReplyQuoteTests: XCTestCase {
     func testRichQuoteCodableRoundTrip() throws {
         let richText: [RichText] = [.bold(.plain("Hello 😀")), .formula(latex: "x^2"), .textCustomEmoji(fileId: 123, alt: "👍")]
-        let quote = EngineMessageReplyQuote(text: "", offset: nil, entities: [], media: nil, richText: richText)
+        let quote = EngineMessageReplyQuote(richText: richText, offset: nil, media: nil)
         let decoded = try JSONDecoder().decode(EngineMessageReplyQuote.self, from: JSONEncoder().encode(quote))
         XCTAssertEqual(decoded, quote)
         XCTAssertEqual(decoded.richText, richText)
