@@ -1109,6 +1109,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         self.updateNotificationTokensRegistration()
         
         if applicationBindings.isMainApp {
+            let _ = reconcileSSHProxyCredentials(accountManager: accountManager).start()
             self.proxyAutoRotationDisposable.set(managedProxyAutoRotation(accountManager: accountManager, network: self.activeAccountContexts
             |> map { primary, _, currentAuth in
                 return primary?.account.network ?? currentAuth?.network

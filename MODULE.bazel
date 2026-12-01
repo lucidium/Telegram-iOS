@@ -2,6 +2,14 @@ http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
 
+http_archive(
+    name = "libssh2",
+    urls = ["https://libssh2.org/download/libssh2-1.11.1.tar.gz"],
+    sha256 = "d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7",
+    strip_prefix = "libssh2-1.11.1",
+    build_file = "//third-party/libssh2:libssh2.BUILD",
+)
+
 _WASI_SDK_BUILD = """
 exports_files(["bin/clang++"])
 filegroup(

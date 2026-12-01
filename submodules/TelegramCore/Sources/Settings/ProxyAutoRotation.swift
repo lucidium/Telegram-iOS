@@ -15,8 +15,14 @@ public func managedProxyAutoRotation(accountManager: AccountManager<TelegramAcco
         guard let network else {
             return .never()
         }
-        let isActive = combineLatest(inForeground, network.shouldKeepConnection.get())
-        |> map { $0 && $1 }
+        let isActive = combineLatest(inForeground, network.shouldKeepConnection.get(), settings, SSHProxyCredentials.status)
+        |> map { foreground, demand, settings, issues -> Bool in
+            guard let server = settings.effectiveActiveServer, server.isSSH else { return foreground && demand }
+            switch issues[server] {
+                case .keyMissing, .keyLocked, .authentication, .hostKeyChanged: return false
+                default: return foreground && demand && network.engineKind != .rust
+            }
+        }
         return proxyAutoRotation(settings: settings, connectionStatus: network.connectionStatus, isActive: isActive, rotate: { expected, isValid in
             return updateProxySettingsInteractively(accountManager: accountManager, { current in
                 // A timer must never overwrite a manual selection, edited list, or a

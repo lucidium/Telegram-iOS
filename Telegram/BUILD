@@ -1928,6 +1928,7 @@ ios_application(
     ],
     resources = [
         ":LaunchScreen",
+        "//third-party/libssh2:libssh2-LICENSE.txt",
         #":DefaultAppIcon",
     ],
     frameworks = [

@@ -2,6 +2,7 @@ import Foundation
 import Postbox
 
 public enum ProxyServerConnection: Equatable, Hashable, Codable {
+    case ssh(SSHProxyProfile)
     case socks5(username: String?, password: String?)
     case mtp(secret: Data)
     case web(secret: Data, path: String)
@@ -28,6 +29,8 @@ public enum ProxyServerConnection: Equatable, Hashable, Codable {
                 self = .web(secret: try container.decode(Data.self, forKey: "secret"), path: try container.decode(String.self, forKey: "path"))
             case 4:
                 self = .webSocketRelay(path: try container.decode(String.self, forKey: "webSocketPath"), token: try container.decode(String.self, forKey: "webSocketToken"))
+            case 5:
+                self = .ssh((try? container.decode(SSHProxyProfile.self, forKey: "ssh")) ?? .unavailable)
             default:
                 self = .socks5(username: nil, password: nil)
         }
@@ -37,6 +40,9 @@ public enum ProxyServerConnection: Equatable, Hashable, Codable {
         var container = encoder.container(keyedBy: StringCodingKey.self)
 
         switch self {
+            case let .ssh(profile):
+                try container.encode(5 as Int32, forKey: "_t")
+                try container.encode(profile, forKey: "ssh")
             case let .socks5(username, password):
                 try container.encode(0 as Int32, forKey: "_t")
                 try container.encodeIfPresent(username, forKey: "username")
@@ -216,10 +222,13 @@ public struct ProxyServerSettings: Codable, Equatable, Hashable {
         let host = (try? container.decode(String.self, forKey: "host")) ?? ""
         let port = (try? container.decode(Int32.self, forKey: "port")) ?? 0
         let connection: ProxyServerConnection
-        if let username = try container.decodeIfPresent(String.self, forKey: "username") {
+        let nested = try? container.decode(ProxyServerConnection.self, forKey: "connection")
+        if case let .ssh(profile)? = nested {
+            connection = .ssh(profile)
+        } else if let username = try container.decodeIfPresent(String.self, forKey: "username") {
             connection = .socks5(username: username, password: try container.decodeIfPresent(String.self, forKey: "password"))
         } else {
-            connection = (try? container.decodeIfPresent(ProxyServerConnection.self, forKey: "connection")) ?? ProxyServerConnection.socks5(username: nil, password: nil)
+            connection = nested ?? ProxyServerConnection.socks5(username: nil, password: nil)
         }
         self.init(host: host, port: port, connection: connection)
     }
@@ -230,6 +239,11 @@ public struct ProxyServerSettings: Codable, Equatable, Hashable {
         try container.encode(self.host, forKey: "host")
         try container.encode(self.port, forKey: "port")
         try container.encode(self.connection, forKey: "connection")
+    }
+
+    public var isSSH: Bool {
+        if case .ssh = self.connection { return true }
+        return false
     }
 
     public func hash(into hasher: inout Hasher) {

@@ -16,6 +16,7 @@ import PresentationDataUtils
 import UrlWhitelist
 import OpenUserGeneratedUrl
 import DebugCompanionScreen
+import SettingsUI
 
 public struct ParsedSecureIdUrl {
     public let peerId: EnginePeer.Id
@@ -380,6 +381,16 @@ private func openCheckedExternalUrl(context: AccountContext, urlContext: OpenURL
         return
     }
     
+    if canonicalUrl.scheme?.lowercased() == "tg", canonicalUrl.host?.lowercased() == "sshproxy" {
+        if let controller = sshProxySetupController(sharedContext: context.sharedContext, network: context.account.network, url: canonicalUrl) {
+            dismissInput()
+            context.sharedContext.applicationBindings.dismissNativeController()
+            let navigation = navigationController ?? (context.sharedContext.mainWindow?.viewController as? NavigationController)
+            navigation?.pushViewController(controller)
+        }
+        return
+    }
+
     if canonicalUrl.scheme?.lowercased() == "tg", canonicalUrl.host?.lowercased() == "companion" {
         dismissInput()
         let controller = DebugCompanionScreen(context: context, standalone: navigationController == nil)

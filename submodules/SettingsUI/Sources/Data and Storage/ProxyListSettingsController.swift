@@ -302,7 +302,7 @@ private enum ProxySettingsControllerEntry: ItemListNodeEntry {
     }
 }
 
-private func proxySettingsControllerEntries(theme: PresentationTheme, strings: PresentationStrings, state: ProxySettingsControllerState, proxySettings: ProxySettings, statuses: [ProxyServerSettings: ProxyServerStatus], connectionStatus: ConnectionStatus) -> [ProxySettingsControllerEntry] {
+private func proxySettingsControllerEntries(theme: PresentationTheme, strings: PresentationStrings, state: ProxySettingsControllerState, proxySettings: ProxySettings, statuses: [ProxyServerSettings: ProxyServerStatus], sshIssues: [ProxyServerSettings: SSHProxyIssue], engineKind: NetworkEngineKind, connectionStatus: ConnectionStatus) -> [ProxySettingsControllerEntry] {
     var entries: [ProxySettingsControllerEntry] = []
 
     entries.append(.enabled(theme, strings.ChatSettings_ConnectionType_UseProxy, proxySettings.enabled, proxySettings.servers.isEmpty))
@@ -316,7 +316,22 @@ private func proxySettingsControllerEntries(theme: PresentationTheme, strings: P
         }
         let status: ProxyServerStatus = statuses[server] ?? .checking
         let displayStatus: DisplayProxyServerStatus
-        if proxySettings.enabled && server == proxySettings.activeServer {
+        let active = proxySettings.effectiveActiveServer == server
+        if active && server.isSSH && engineKind == .rust {
+            displayStatus = DisplayProxyServerStatus(activity: false, text: strings.SocksProxySetup_SshRestart, textActive: false)
+        } else if active, case .connecting = connectionStatus, let issue = sshIssues[server] {
+            let text: String
+            switch issue {
+            case .hostKeyChanged: text = strings.SocksProxySetup_SshChanged
+            case .keyMissing: text = strings.SocksProxySetup_SshMissing
+            case .keyLocked: text = strings.SocksProxySetup_SshLocked
+            case .authentication: text = strings.SocksProxySetup_SshRejected
+            case .destination: text = strings.SocksProxySetup_SshDenied
+            case .unreachable: text = strings.SocksProxySetup_SshUnreachable
+            case .telegram: text = strings.SocksProxySetup_SshTelegram
+            }
+            displayStatus = DisplayProxyServerStatus(activity: false, text: text, textActive: false)
+        } else if active {
             switch connectionStatus {
                 case .waitingForNetwork:
                     displayStatus = DisplayProxyServerStatus(activity: true, text: strings.State_WaitingForNetwork.lowercased(), textActive: false)
@@ -330,6 +345,8 @@ private func proxySettingsControllerEntries(theme: PresentationTheme, strings: P
                     }
                     displayStatus = DisplayProxyServerStatus(activity: false, text: text, textActive: true)
             }
+        } else if server.isSSH {
+            displayStatus = DisplayProxyServerStatus(activity: false, text: "SSH, " + strings.SocksProxySetup_ProxyStatusNotTested, textActive: false)
         } else if case .web = server.connection {
             // ProxyServersStatuses never pings WEB servers, so consulting `status` here
             // would leave the row reading "checking..." forever. Composed the same way as the
@@ -346,6 +363,8 @@ private func proxySettingsControllerEntries(theme: PresentationTheme, strings: P
                     // Unreachable - the branch above catches every WEB server - but naming it
                     // MTProto here would be wrong if that ordering ever changed.
                     text = strings.SocksProxySetup_ProxyWeb
+                case .ssh:
+                    text = "SSH"
                 case .webSocketRelay:
                     text = strings.SocksProxySetup_ProxyHttpsRelay
             }
@@ -365,7 +384,7 @@ private func proxySettingsControllerEntries(theme: PresentationTheme, strings: P
         entries.append(.server(index, theme, strings, server, server == proxySettings.activeServer, displayStatus, ProxySettingsServerItemEditing(editable: true, editing: state.editing, revealed: state.revealedServer == server), proxySettings.enabled))
         index += 1
     }
-    if !existingServers.isEmpty {
+    if existingServers.contains(where: { !$0.isSSH }) {
         entries.append(.shareProxyList(theme, strings.SocksProxySetup_ShareProxyList))
     }
     
@@ -501,8 +520,9 @@ public func proxySettingsController(accountManager: AccountManager<TelegramAccou
         return proxySettings.servers
     })
     
-    let signal = combineLatest(updatedPresentationData, statePromise.get(), proxySettings.get(), statusesContext.statuses(), network.connectionStatus)
-    |> map { presentationData, state, proxySettings, statuses, connectionStatus -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    let signal = combineLatest(updatedPresentationData, statePromise.get(), proxySettings.get(), statusesContext.statuses(), SSHProxyCredentials.status, network.connectionStatus)
+    |> deliverOnMainQueue
+    |> map { presentationData, state, proxySettings, statuses, issues, connectionStatus -> (ItemListControllerState, (ItemListNodeState, Any)) in
         var presentationData = presentationData
         let updatedTheme = presentationData.theme.withModalBlocksBackground()
         presentationData = presentationData.withUpdated(theme: updatedTheme)
@@ -536,7 +556,7 @@ public func proxySettingsController(accountManager: AccountManager<TelegramAccou
         }
         
         let controllerState = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(presentationData.strings.SocksProxySetup_Title), leftNavigationButton: leftNavigationButton, rightNavigationButton: rightNavigationButton, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
-        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: proxySettingsControllerEntries(theme: presentationData.theme, strings: presentationData.strings, state: state, proxySettings: proxySettings, statuses: statuses, connectionStatus: connectionStatus), style: .blocks, ensureVisibleItemTag: focusOnItemTag)
+        let listState = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: proxySettingsControllerEntries(theme: presentationData.theme, strings: presentationData.strings, state: state, proxySettings: proxySettings, statuses: statuses, sshIssues: issues, engineKind: network.engineKind, connectionStatus: connectionStatus), style: .blocks, ensureVisibleItemTag: focusOnItemTag)
         
         return (controllerState, (listState, arguments))
     }
@@ -658,6 +678,8 @@ public func proxySettingsController(accountManager: AccountManager<TelegramAccou
                             continue
                         }
                         string = link
+                    case .ssh:
+                        continue
                     case .webSocketRelay:
                         string = ProxyServerWebSocketRelayConfigurationLink.string(for: server) ?? ""
                     }
@@ -668,6 +690,7 @@ public func proxySettingsController(accountManager: AccountManager<TelegramAccou
                     result += string
                 }
                 
+                guard !result.isEmpty else { return }
                 presentExternalShare(context: context, text: result, parentController: strongController)
             })
     }

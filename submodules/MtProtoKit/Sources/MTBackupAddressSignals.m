@@ -229,7 +229,9 @@ MTAtomic *sharedFetchConfigKeychains() {
 + (MTSignal *)fetchConfigFromAddress:(MTBackupDatacenterAddress *)address currentContext:(MTContext *)currentContext mainDatacenterId:(NSInteger)mainDatacenterId {
     MTApiEnvironment *apiEnvironment = [currentContext.apiEnvironment copy];
     
-    apiEnvironment = [apiEnvironment withUpdatedSocksProxySettings:nil];
+    if (apiEnvironment.socksProxySettings.sshCredentialReference == nil) {
+        apiEnvironment = [apiEnvironment withUpdatedSocksProxySettings:nil];
+    }
     
     NSMutableDictionary *datacenterAddressOverrides = [[NSMutableDictionary alloc] init];
     
@@ -246,6 +248,7 @@ MTAtomic *sharedFetchConfigKeychains() {
     
     context.makeTcpConnectionInterface = currentContext.makeTcpConnectionInterface;
     context.makeWebSocketTcpConnectionInterface = currentContext.makeWebSocketTcpConnectionInterface;
+    context.makeSshTcpConnectionInterface = currentContext.makeSshTcpConnectionInterface;
     
     NSInteger authTokenMasterDatacenterId = 0;
     NSNumber *requiredAuthToken = nil;

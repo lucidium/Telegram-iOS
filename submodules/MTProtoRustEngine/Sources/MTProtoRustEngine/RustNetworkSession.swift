@@ -1905,7 +1905,7 @@ extension RustNetworkSession {
         guard let settings else {
             return false
         }
-        return settings.webSocketPath != nil || settings.webSocketToken != nil || (settings.webProxy && !carriesWebProxy)
+        return settings.sshCredentialReference != nil || settings.webSocketPath != nil || settings.webSocketToken != nil || (settings.webProxy && !carriesWebProxy)
     }
 
     static func makeProxy(_ settings: MTSocksProxySettings?, arena: RustEngineArena) -> MTProxy {
@@ -1916,7 +1916,7 @@ extension RustNetworkSession {
         }
         proxy.host = arena.string(settings.ip)
         proxy.port = settings.port
-        if settings.webSocketPath != nil || settings.webSocketToken != nil {
+        if settings.sshCredentialReference != nil || settings.webSocketPath != nil || settings.webSocketToken != nil {
             // This session is held paused. Keep an invalid WEB proxy as a second guard:
             // never reinterpret WSS credentials as SOCKS5 or a direct connection.
             proxy.kind = UInt8(MTProxyKindWeb)

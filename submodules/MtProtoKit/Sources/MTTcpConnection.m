@@ -854,6 +854,7 @@ struct ctr_state {
     MTProxySecret *_mtpSecret;
     bool _isWebProxy;
     MTSocksProxySettings *_webSocketSettings;
+    MTSocksProxySettings *_sshSettings;
     NSData *_helloRandom;
     NSData *_currentHelloResponse;
     
@@ -870,6 +871,7 @@ struct ctr_state {
 
 @property (nonatomic, copy) id<MTTcpConnectionInterface> _Nonnull (^ _Nullable makeTcpConnectionInterface)(id<MTTcpConnectionInterfaceDelegate> _Nonnull delegate, dispatch_queue_t _Nonnull delegateQueue);
 @property (nonatomic, copy) id<MTTcpConnectionInterface> _Nullable (^ _Nullable makeWebSocketTcpConnectionInterface)(MTSocksProxySettings * _Nonnull settings, id<MTTcpConnectionInterfaceDelegate> _Nonnull delegate, dispatch_queue_t _Nonnull delegateQueue);
+@property (nonatomic, copy) id<MTTcpConnectionInterface> _Nullable (^ _Nullable makeSshTcpConnectionInterface)(MTSocksProxySettings * _Nonnull settings, id<MTTcpConnectionInterfaceDelegate> _Nonnull delegate, dispatch_queue_t _Nonnull delegateQueue);
 
 @end
 
@@ -906,6 +908,7 @@ struct ctr_state {
         _interface = interface;
         _usageCalculationInfo = usageCalculationInfo;
         
+        _makeSshTcpConnectionInterface = context.makeSshTcpConnectionInterface;
         _makeTcpConnectionInterface = context.makeTcpConnectionInterface;
         _makeWebSocketTcpConnectionInterface = context.makeWebSocketTcpConnectionInterface;
         
@@ -922,7 +925,9 @@ struct ctr_state {
         if (context.apiEnvironment.socksProxySettings != nil) {
             _isWebProxy = context.apiEnvironment.socksProxySettings.webProxy;
             MTSocksProxySettings *proxySettings = context.apiEnvironment.socksProxySettings;
-            if (proxySettings.webSocketPath != nil || proxySettings.webSocketToken != nil) {
+            if (proxySettings.sshCredentialReference != nil) {
+                _sshSettings = proxySettings;
+            } else if (proxySettings.webSocketPath != nil || proxySettings.webSocketToken != nil) {
                 _webSocketSettings = proxySettings;
                 _mtpIp = nil;
                 _mtpPort = 0;
@@ -1009,7 +1014,15 @@ struct ctr_state {
     {
         if (_socket == nil)
         {
-            if (_webSocketSettings != nil) {
+            if (_sshSettings != nil) {
+                if (_makeSshTcpConnectionInterface) {
+                    _socket = _makeSshTcpConnectionInterface(_sshSettings, self, [[MTTcpConnection tcpQueue] nativeQueue]);
+                }
+                if (_socket == nil) {
+                    [self closeAndNotifyWithError:true];
+                    return;
+                }
+            } else if (_webSocketSettings != nil) {
                 if (_makeWebSocketTcpConnectionInterface) {
                     _socket = _makeWebSocketTcpConnectionInterface(_webSocketSettings, self, [[MTTcpConnection tcpQueue] nativeQueue]);
                 }
@@ -1093,7 +1106,7 @@ struct ctr_state {
                 } else {
                     resolveSignal = [MTSignal single:[[MTTcpConnectionData alloc] initWithIp:_socksIp port:_socksPort isSocks:true]];
                 }
-            } else if (_mtpIp != nil) {
+            } else if (_sshSettings == nil && _mtpIp != nil) {
                 bool isHostname = true;
                 struct in_addr ip4;
                 struct in6_addr ip6;
@@ -1150,47 +1163,10 @@ struct ctr_state {
                     __autoreleasing NSError *error = nil;
                     if (![strongSelf->_socket connectToHost:connectionData.ip onPort:connectionData.port viaInterface:strongSelf->_interface withTimeout:12 error:&error] || error != nil) {
                         [strongSelf closeAndNotifyWithError:true];
-                    } else if (strongSelf->_webSocketSettings != nil) {
-                        // The WebSocket open callback owns readiness and starts the Obfuscated2 stream.
+                    } else if (strongSelf->_webSocketSettings != nil || strongSelf->_sshSettings != nil) {
+                        // The carrier starts the inner stream when it reports readiness.
                     } else if (strongSelf->_socksIp == nil) {
-                        if (strongSelf->_mtpIp != nil && [strongSelf->_mtpSecret isKindOfClass:[MTProxySecretType2 class]]) {
-                            MTProxySecretType2 *secret = (MTProxySecretType2 *)(strongSelf->_mtpSecret);
-                            NSMutableData *helloData = MTCreateSafariClientHello(secret.domain, strongSelf->_encryptionProvider);
-                            if (helloData == nil || helloData.length < 513) {
-                                [strongSelf closeAndNotifyWithError:true];
-                                return;
-                            }
-
-                            NSData *effectiveSecret = secret.secret;
-                            if (effectiveSecret.length < 16) {
-                                [strongSelf closeAndNotifyWithError:true];
-                                return;
-                            }
-
-                            uint8_t cHMAC[CC_SHA256_DIGEST_LENGTH];
-                            CCHmac(kCCHmacAlgSHA256, effectiveSecret.bytes, effectiveSecret.length, helloData.bytes, helloData.length, cHMAC);
-
-                            uint32_t timestamp = (uint32_t)([[NSDate date] timeIntervalSince1970] + [MTContext fixedTimeDifference]);
-                            uint32_t timestampLe = OSSwapHostToLittleInt32(timestamp);
-                            uint8_t *timestampBytes = (uint8_t *)&timestampLe;
-                            for (int i = 0; i < 4; i++) {
-                                cHMAC[CC_SHA256_DIGEST_LENGTH - 4 + i] ^= timestampBytes[i];
-                            }
-
-                            _helloRandom = [[NSData alloc] initWithBytes:cHMAC length:CC_SHA256_DIGEST_LENGTH];
-                            memcpy(((uint8_t *)helloData.mutableBytes) + 11, cHMAC, CC_SHA256_DIGEST_LENGTH);
-
-                            [strongSelf->_socket writeData:helloData];
-                            [strongSelf->_socket readDataToLength:5 withTimeout:-1 tag:MTTcpSocksReceiveHelloResponse];
-                        } else {
-                            strongSelf->_readyToSendData = true;
-                            [strongSelf sendDataIfNeeded];
-                            if (strongSelf->_useIntermediateFormat) {
-                                [strongSelf requestReadDataWithLength:4 tag:MTTcpReadTagPacketFullLength];
-                            } else {
-                                [strongSelf requestReadDataWithLength:1 tag:MTTcpReadTagPacketShortLength];
-                            }
-                        }
+                        [strongSelf startDatacenterStream];
                     } else {
                         struct socks5_ident_req req;
                         req.Version = 5;
@@ -2051,8 +2027,55 @@ struct ctr_state {
     }
 }
              
+- (void)startDatacenterStream {
+    if (_mtpIp != nil && [_mtpSecret isKindOfClass:[MTProxySecretType2 class]]) {
+        MTProxySecretType2 *secret = (MTProxySecretType2 *)(_mtpSecret);
+        NSMutableData *helloData = MTCreateSafariClientHello(secret.domain, _encryptionProvider);
+        if (helloData == nil || helloData.length < 513) {
+            [self closeAndNotifyWithError:true];
+            return;
+        }
+
+        NSData *effectiveSecret = secret.secret;
+        if (effectiveSecret.length < 16) {
+            [self closeAndNotifyWithError:true];
+            return;
+        }
+
+        uint8_t cHMAC[CC_SHA256_DIGEST_LENGTH];
+        CCHmac(kCCHmacAlgSHA256, effectiveSecret.bytes, effectiveSecret.length, helloData.bytes, helloData.length, cHMAC);
+
+        uint32_t timestamp = (uint32_t)([[NSDate date] timeIntervalSince1970] + [MTContext fixedTimeDifference]);
+        uint32_t timestampLe = OSSwapHostToLittleInt32(timestamp);
+        uint8_t *timestampBytes = (uint8_t *)&timestampLe;
+        for (int i = 0; i < 4; i++) {
+            cHMAC[CC_SHA256_DIGEST_LENGTH - 4 + i] ^= timestampBytes[i];
+        }
+
+        _helloRandom = [[NSData alloc] initWithBytes:cHMAC length:CC_SHA256_DIGEST_LENGTH];
+        memcpy(((uint8_t *)helloData.mutableBytes) + 11, cHMAC, CC_SHA256_DIGEST_LENGTH);
+
+        [_socket writeData:helloData];
+        [_socket readDataToLength:5 withTimeout:-1 tag:MTTcpSocksReceiveHelloResponse];
+    } else {
+        _readyToSendData = true;
+        [self sendDataIfNeeded];
+        if (_useIntermediateFormat) {
+            [self requestReadDataWithLength:4 tag:MTTcpReadTagPacketFullLength];
+        } else {
+            [self requestReadDataWithLength:1 tag:MTTcpReadTagPacketShortLength];
+        }
+    }
+}
+
 - (void)connectionInterfaceDidConnect
 {
+    if (_sshSettings != nil) {
+        [self startDatacenterStream];
+        if (_closed) {
+            return;
+        }
+    }
     if (_webSocketSettings != nil) {
         _readyToSendData = true;
         [self sendDataIfNeeded];

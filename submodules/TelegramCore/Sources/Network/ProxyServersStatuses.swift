@@ -58,6 +58,7 @@ final class ProxyServersStatusesImpl {
             |> deliverOn(self.queue)).start(next: { [weak self] servers in
                 if let strongSelf = self {
                     let validKeys = Set<ProxyServerSettings>(servers.filter { server in
+                        if server.isSSH { return false }
                         if case .web = server.connection {
                             return false
                         }

@@ -83,6 +83,10 @@ public struct RustNetworkEngineFactory: NetworkEngineFactory {
             return nil
         }
         let apiEnvironment = context.apiEnvironment
+        if apiEnvironment.socksProxySettings?.sshCredentialReference != nil {
+            rustEngineImportantLog("[MTProtoRust] declined: SSH requires MtProtoKit")
+            return nil
+        }
         if apiEnvironment.socksProxySettings?.webSocketPath != nil || apiEnvironment.socksProxySettings?.webSocketToken != nil {
             rustEngineImportantLog("[MTProtoRust] declined: WSS relay requires MtProtoKit")
             return nil

@@ -185,6 +185,8 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
                     proxyType = presentationData.strings.SocksProxySetup_ProxyWeb
                 case .socks5:
                     proxyType = presentationData.strings.SocksProxySetup_ProxySocks5
+                case .ssh:
+                    proxyType = "SSH"
                 case .webSocketRelay:
                     proxyType = presentationData.strings.SocksProxySetup_ProxyHttpsRelay
                 }

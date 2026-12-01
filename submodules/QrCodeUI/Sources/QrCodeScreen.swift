@@ -214,7 +214,8 @@ private final class SheetContent: CombinedComponent {
             let constrainedTitleWidth = context.availableSize.width - 16.0 * 2.0
 
             var displayProxyLinkSelector = false
-            if case let .proxy(server, _) = component.subject, case .webSocketRelay = server.connection {
+            if case let .proxy(server, _) = component.subject, server.isSSH {
+            } else if case let .proxy(server, _) = component.subject, case .webSocketRelay = server.connection {
             } else if case .proxy = component.subject {
                 displayProxyLinkSelector = true
             }
@@ -566,6 +567,8 @@ public final class QrCodeScreen: ViewControllerComponentContainer {
                     // only builds that one, and parseWebProxySettingsLink accepts it alongside
                     // tg://webproxy. The public frontend has no /webproxy route yet.
                     link = webProxySettingsLink(server) ?? ""
+                case .ssh:
+                    link = ""
                 case .webSocketRelay:
                     link = ProxyServerWebSocketRelayConfigurationLink.string(for: server) ?? ""
                 }

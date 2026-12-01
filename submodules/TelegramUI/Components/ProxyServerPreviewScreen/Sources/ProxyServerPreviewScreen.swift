@@ -333,6 +333,8 @@ private final class ProxyServerPreviewSheetContent: CombinedComponent {
                         MultilineTextComponent(text: .plain(NSAttributedString(string: "•••••", font: tableFont, textColor: tableTextColor)))
                     )
                 ))
+            case .ssh:
+                break
             case let .webSocketRelay(path, _):
                 tableItems.append(.init(
                     id: "type",

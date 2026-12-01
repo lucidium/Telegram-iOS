@@ -288,7 +288,7 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
         self.proxyServerDisposable = (accountManager.sharedData(keys: [SharedDataKeys.proxySettings])
         |> deliverOnMainQueue).start(next: { [weak self] sharedData in
             if let strongSelf = self, let settings = sharedData.entries[SharedDataKeys.proxySettings]?.get(ProxySettings.self) {
-                if settings.enabled && settings.useForCalls {
+                if settings.enabled && settings.useForCalls && settings.activeServer?.isSSH != true {
                     strongSelf.proxyServer = settings.activeServer
                 } else {
                     strongSelf.proxyServer = nil
