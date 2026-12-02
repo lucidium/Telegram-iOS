@@ -42,6 +42,15 @@
 
 - (instancetype _Nonnull)initWithIp:(NSString * _Nonnull )ip port:(uint16_t)port username:(NSString * _Nullable)username password:(NSString * _Nullable)password secret:(NSData * _Nullable)secret;
 - (instancetype _Nonnull)initWithIp:(NSString * _Nonnull )ip port:(uint16_t)port username:(NSString * _Nullable)username password:(NSString * _Nullable)password secret:(NSData * _Nullable)secret webProxy:(bool)webProxy;
+@property (nonatomic, strong, readonly) NSString * _Nullable webSocketPath;
+@property (nonatomic, strong, readonly) NSString * _Nullable webSocketToken;
+
+- (instancetype _Nonnull)initWithIp:(NSString * _Nonnull)ip port:(uint16_t)port webSocketPath:(NSString * _Nonnull)webSocketPath webSocketToken:(NSString * _Nonnull)webSocketToken;
+
+/// Nonsecret SSH profile identity. An empty reference or pin still selects SSH and fails closed.
+@property (nonatomic, copy, readonly) NSString * _Nullable sshCredentialReference;
+@property (nonatomic, copy, readonly) NSData * _Nullable sshHostKeySHA256;
+- (instancetype _Nonnull)initWithIp:(NSString * _Nonnull)ip port:(uint16_t)port sshUsername:(NSString * _Nonnull)username credentialReference:(NSString * _Nonnull)credentialReference hostKeySHA256:(NSData * _Nonnull)hostKeySHA256;
 
 @end
 

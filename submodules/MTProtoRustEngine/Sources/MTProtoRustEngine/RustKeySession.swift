@@ -75,7 +75,7 @@ final class RustKeySession: RustEngineEventHandler {
 
         let schemes = RustNetworkSession.loadSchemes(context: context, datacenterId: datacenterId, isMedia: false, apiEnvironment: self.apiEnvironment)
         self.addressFingerprint = RustNetworkSession.fingerprint(schemes)
-        self.holdsForUnsupportedProxy = (self.apiEnvironment.socksProxySettings?.webProxy ?? false) && !runtime.carriesWebProxy
+        self.holdsForUnsupportedProxy = RustNetworkSession.isUnsupportedProxy(self.apiEnvironment.socksProxySettings, carriesWebProxy: runtime.carriesWebProxy)
         let purposeName: String
         switch purpose {
         case .makePermanentKey:
@@ -142,7 +142,7 @@ final class RustKeySession: RustEngineEventHandler {
             rustEngineImportantLog("\(self.logPrefix) mt_session_create failed")
             return
         }
-        rustEngineImportantLog("\(self.logPrefix) created, \(addresses.count) addresses\(self.holdsForUnsupportedProxy ? ", waiting: a WEB proxy this engine cannot carry" : "")")
+        rustEngineImportantLog("\(self.logPrefix) created, \(addresses.count) addresses\(self.holdsForUnsupportedProxy ? ", waiting: an unsupported proxy this engine cannot carry" : "")")
         if let engine = self.engine {
             mt_session_set_transport(engine, handle, UInt8(MTTransportAuto), httpPort)
             if #available(macOS 10.14, iOS 12.0, *) {
@@ -241,7 +241,7 @@ final class RustKeySession: RustEngineEventHandler {
         withExtendedLifetime(arena) {
             mt_session_set_proxy(engine, self.handle, &proxy)
         }
-        let holds = (apiEnvironment.socksProxySettings?.webProxy ?? false) && !self.runtime.carriesWebProxy
+        let holds = RustNetworkSession.isUnsupportedProxy(apiEnvironment.socksProxySettings, carriesWebProxy: self.runtime.carriesWebProxy)
         if holds != self.holdsForUnsupportedProxy {
             self.holdsForUnsupportedProxy = holds
             mt_session_set_paused(engine, self.handle, holds ? 1 : 0)

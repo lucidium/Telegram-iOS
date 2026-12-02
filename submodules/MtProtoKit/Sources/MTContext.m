@@ -1498,7 +1498,7 @@ static void copyKeychainDictionaryKey(NSString * _Nonnull group, NSString * _Non
 }
 
 - (void)_beginBackupAddressDiscoveryWithDelay:(double)delay {
-    if (_backupAddressListDisposable == nil && _discoverBackupAddressListSignal != nil) {
+    if (_apiEnvironment.socksProxySettings.sshCredentialReference == nil && _backupAddressListDisposable == nil && _discoverBackupAddressListSignal != nil) {
         __weak MTContext *weakSelf = self;
         _backupAddressListDisposable = [[[_discoverBackupAddressListSignal delay:delay onQueue:[MTQueue mainQueue]] onDispose:^{
             __strong MTContext *strongSelf = weakSelf;
@@ -1916,6 +1916,10 @@ static void copyKeychainDictionaryKey(NSString * _Nonnull group, NSString * _Non
         MTApiEnvironment *apiEnvironment = f(_apiEnvironment);
         if (apiEnvironment != nil) {
             _apiEnvironment = apiEnvironment;
+            if (apiEnvironment.socksProxySettings.sshCredentialReference != nil) {
+                [_backupAddressListDisposable dispose];
+                _backupAddressListDisposable = nil;
+            }
             
             NSArray *changeListeners = [[NSArray alloc] initWithArray:_changeListeners];
             for (MTWeakContextChangeListener *value in changeListeners) {

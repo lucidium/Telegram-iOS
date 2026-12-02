@@ -5,6 +5,10 @@ internal import TelegramApi
 import SwiftSignalKit
 import MtProtoKit
 import NetworkLogging
+#if canImport(SSHProxy)
+import SSHProxy
+import Security
+#endif
 
 #if os(iOS)
     import CloudData
@@ -609,6 +613,12 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
             let context = MTContext(serialization: serialization, encryptionProvider: arguments.encryptionProvider, apiEnvironment: apiEnvironment, isTestingEnvironment: testingEnvironment, useTempAuthKeys: useTempAuthKeys)
             context.refreshesTemporaryKeys = !supplementary
             
+            if #available(iOS 13.0, macOS 10.15, tvOS 13.0, watchOS 6.0, *) {
+                context.makeWebSocketTcpConnectionInterface = { settings, delegate, delegateQueue in
+                    return WebSocketTcpConnectionInterface(settings: settings, delegate: delegate, delegateQueue: delegateQueue)
+                }
+            }
+
             if let networkSettings = networkSettings {
                 let useNetworkFramework: Bool
                 if let customValue = networkSettings.useNetworkFramework {
@@ -630,6 +640,38 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
 
             let baseTcpConnectionInterfaceFactory = context.makeTcpConnectionInterface
             let isAppExtension = Bundle.main.bundlePath.hasSuffix(".appex")
+            #if canImport(SSHProxy)
+            if !isAppExtension {
+                context.makeSshTcpConnectionInterface = { settings, delegate, queue in
+                    guard let settings = settings as? MTSSHProfileSettings,
+                          case let .ssh(profile) = settings.server.connection else { return nil }
+                    var credentialIssue: SSHProxyIssue?
+                    let connection = SSHProxyConnection(settings: settings, credentialProvider: { reference, passphrase in
+                        let (data, phrase, status) = SSHProxyCredentials.credential(reference)
+                        if status == errSecInteractionNotAllowed || (data != nil && profile.encrypted && phrase == nil) {
+                            credentialIssue = .keyLocked
+                            return nil
+                        }
+                        passphrase.pointee = phrase as NSString?
+                        return data
+                    }, delegate: delegate, delegateQueue: queue)
+                    guard settings.reportsConnectionIssues else { return connection }
+                    connection.statusChanged = { code in
+                        let issue: SSHProxyIssue?
+                        switch SSHProxyError(rawValue: code) {
+                        case .hostKeyMismatch: issue = .hostKeyChanged
+                        case .invalidProfile, .missingCredential: issue = credentialIssue ?? .keyMissing
+                        case .authentication: issue = .authentication
+                        case .channelOpen: issue = .destination
+                        case .stream: issue = .telegram
+                        default: issue = code == 0 ? nil : .unreachable
+                        }
+                        SSHProxyCredentials.report(issue, server: settings.server)
+                    }
+                    return connection
+                }
+            }
+            #endif
             let initialActiveServer = proxySettings?.effectiveActiveServer
             let initialWebProxyConfiguration = initialActiveServer?.webProxyConfiguration
             WebProxyTransport.shared.apply(configuration: isAppExtension ? nil : initialWebProxyConfiguration)
@@ -896,15 +938,23 @@ private final class NetworkHelper: NSObject, MTContextChangeListener {
 }
 
 struct NetworkContextProxyId: Equatable {
-    private let ip: String
-    private let port: Int
-    private let secret: Data
+    private enum Value: Equatable {
+        case ssh(host: String, port: UInt16, user: String?, reference: String, pin: Data?)
+        case mtProxy(ip: String, port: Int, secret: Data)
+        case webSocketRelay(host: String, port: Int, path: String, token: String)
+    }
+
+    private let value: Value
 }
 
-private extension NetworkContextProxyId {
+extension NetworkContextProxyId {
     init?(settings: MTSocksProxySettings) {
-        if let secret = settings.secret, !secret.isEmpty {
-            self.init(ip: settings.ip, port: Int(settings.port), secret: secret)
+        if let reference = settings.sshCredentialReference {
+            self.init(value: .ssh(host: settings.ip, port: settings.port, user: settings.username, reference: reference, pin: settings.sshHostKeySHA256))
+        } else if let path = settings.webSocketPath, let token = settings.webSocketToken {
+            self.init(value: .webSocketRelay(host: settings.ip, port: Int(settings.port), path: path, token: token))
+        } else if let secret = settings.secret, !secret.isEmpty {
+            self.init(value: .mtProxy(ip: settings.ip, port: Int(settings.port), secret: secret))
         } else {
             return nil
         }

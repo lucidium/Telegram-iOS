@@ -15,6 +15,7 @@ import PeerNameColorItem
 import WalletContext
 import NewsFeedSupport
 import PeerInfoData
+import SettingsUI
 
 enum SettingsSection: Int, CaseIterable {
     case edit
@@ -187,6 +188,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
                     proxyType = presentationData.strings.SocksProxySetup_ProxyWeb
                 case .socks5:
                     proxyType = presentationData.strings.SocksProxySetup_ProxySocks5
+                case .ssh:
+                    proxyType = "SSH"
+                case .webSocketRelay:
+                    proxyType = presentationData.strings.SocksProxySetup_ProxyHttpsRelay
                 }
             } else {
                 proxyType = presentationData.strings.Settings_ProxyDisabled
@@ -364,6 +369,9 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     }))
     items[.support]!.append(PeerInfoScreenDisclosureItem(id: 2, text: presentationData.strings.Settings_Tips, icon: PresentationResourcesSettings.tips, action: {
         interaction.openSettings(.tips)
+    }))
+    items[.support]!.append(PeerInfoScreenDisclosureItem(id: 3, text: aboutAppTitle(strings: presentationData.strings), icon: PresentationResourcesSettings.settings, action: {
+        interaction.openSettings(.aboutApp)
     }))
     
     var result: [(AnyHashable, [PeerInfoScreenItem])] = []

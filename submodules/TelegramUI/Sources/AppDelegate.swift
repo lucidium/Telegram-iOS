@@ -564,6 +564,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
             BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
         })
+        SSHProxyCredentials.configure {
+            try? PasscodeEnvironment.shared.privateAccessGroup()
+        }
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: nil) { _ in
+            SSHProxyCredentials.lock()
+        }
         let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
         
         let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
@@ -2855,7 +2861,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     context.openUrl(url, external: true)
                 }
             } else if let authContext = authContext {
-                if let proxyData = parseProxyUrl(sharedContext: sharedContext, url: url) {
+                if let controller = sshProxySetupController(sharedContext: sharedContext, network: authContext.account.network, url: url) {
+                    authContext.rootController.view.endEditing(true)
+                    authContext.rootController.pushViewController(controller)
+                } else if let proxyData = parseProxyUrl(sharedContext: sharedContext, url: url) {
                     authContext.rootController.view.endEditing(true)
                     let presentationData = authContext.sharedContext.currentPresentationData.with { $0 }
                     let controller = ProxyServerPreviewScreen(sharedContext: authContext.sharedContext, network: authContext.account.network, updatedPresentationData: (presentationData, authContext.sharedContext.presentationData), server: proxyData)

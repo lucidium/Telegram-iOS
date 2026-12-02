@@ -11,6 +11,7 @@ import ItemListUI
 import ItemListPeerItem
 import PhoneNumberFormat
 import SettingsModel
+import SettingsUI
 import WalletContext
 import NewsFeedSupport
 import DeviceAccess
@@ -186,6 +187,10 @@ enum SettingsRowBuilder {
                         label = strings.SocksProxySetup_ProxyWeb
                     case .socks5:
                         label = strings.SocksProxySetup_ProxySocks5
+                    case .ssh:
+                        label = "SSH"
+                    case .webSocketRelay:
+                        label = strings.SocksProxySetup_ProxyHttpsRelay
                     }
                     cardRows.append(disclosure("proxy", icon: PresentationResourcesSettings.proxy, title: strings.Settings_Proxy, value: .text(label), destination: .proxy))
                 case .savedMessages:
@@ -248,6 +253,8 @@ enum SettingsRowBuilder {
                     cardRows.append(disclosure("faq", icon: PresentationResourcesSettings.faq, title: strings.Settings_FAQ, destination: .faq))
                 case .features:
                     cardRows.append(disclosure("tips", icon: PresentationResourcesSettings.tips, title: strings.Settings_Tips, destination: .tips))
+                case .aboutApp:
+                    cardRows.append(disclosure("aboutApp", icon: PresentationResourcesSettings.settings, title: aboutAppTitle(strings: strings), destination: .aboutApp))
                 }
             }
             if !cardRows.isEmpty {
@@ -288,6 +295,10 @@ func settingsFacts(data: PeerInfoScreenData, context: AccountContext) -> Setting
                     f.proxy = .web
                 case .socks5:
                     f.proxy = .socks5
+                case .ssh:
+                    f.proxy = .ssh
+                case .webSocketRelay:
+                    f.proxy = .webSocketRelay
                 }
             } else {
                 f.proxy = .disabled

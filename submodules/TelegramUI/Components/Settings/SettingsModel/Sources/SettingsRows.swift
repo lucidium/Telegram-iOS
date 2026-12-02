@@ -72,6 +72,8 @@ public enum SettingsProxyState: Equatable {
     case telegram
     case web
     case socks5
+    case ssh
+    case webSocketRelay
 }
 
 /// The Devices row's label.
@@ -132,6 +134,7 @@ public enum SettingsRow: Equatable {
     case askQuestion
     case faq
     case features
+    case aboutApp
 }
 
 /// What the Settings list's rows depend on, as plain values (from `PeerInfoScreenData` and its `globalSettings`, the
@@ -240,7 +243,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
         extra.append(.watch)
     }
     rows[.extra] = extra
-    rows[.support] = [.askQuestion, .faq, .features]
+    rows[.support] = [.askQuestion, .faq, .features, .aboutApp]
 
     return SettingsSection.allCases.compactMap { section in
         guard let sectionRows = rows[section], !sectionRows.isEmpty else {

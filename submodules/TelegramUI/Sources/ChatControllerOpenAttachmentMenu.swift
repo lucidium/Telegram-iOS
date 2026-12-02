@@ -2190,8 +2190,8 @@ extension ChatControllerImpl {
                 if let webSettings = parseWebProxySettingsLink(code), case let .web(secret, path) = webSettings.connection {
                     strongSelf.openResolved(result: ResolvedUrl.webProxy(host: webSettings.host, path: path, secret: secret), sourceMessageId: nil)
                     return true
-                } else if let (host, port, username, password, secret) = parseProxyUrl(sharedContext: strongSelf.context.sharedContext, url: code) {
-                    strongSelf.openResolved(result: ResolvedUrl.proxy(host: host, port: port, username: username, password: password, secret: secret), sourceMessageId: nil)
+                } else if let settings = parseProxyUrl(sharedContext: strongSelf.context.sharedContext, url: code) {
+                    strongSelf.openResolved(result: ResolvedUrl.proxy(settings), sourceMessageId: nil)
                     return true
                 }
                 return false

@@ -48,6 +48,7 @@ enum SettingsDestination {
     case support
     case faq
     case tips
+    case aboutApp
     case phoneNumber
     case username
     case addAccount
@@ -254,6 +255,8 @@ extension SettingsScreen {
             self.openFaq()
         case .tips:
             self.openTips()
+        case .aboutApp:
+            self.trimPush(aboutAppController(context: context))
         case .phoneNumber:
             guard !self.presentAccountFrozenInfoIfNeeded() else {
                 return

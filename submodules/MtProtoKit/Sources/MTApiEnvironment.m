@@ -307,6 +307,33 @@ static NSData *base64_decode(NSString *str) {
     return self;
 }
 
+- (instancetype)initWithIp:(NSString *)ip port:(uint16_t)port webSocketPath:(NSString *)webSocketPath webSocketToken:(NSString *)webSocketToken {
+    self = [super init];
+    if (self != nil) {
+        _ip = ip;
+        _port = port;
+        _webSocketPath = webSocketPath;
+        _webSocketToken = webSocketToken;
+    }
+    return self;
+}
+
+- (instancetype)initWithIp:(NSString *)ip port:(uint16_t)port sshUsername:(NSString *)username credentialReference:(NSString *)credentialReference hostKeySHA256:(NSData *)hostKeySHA256 {
+    // Initialize directly so a Swift subclass can call this initializer without
+    // redispatching through its synthesized ordinary initializer.
+    self = [super init];
+    if (self != nil) {
+        _ip = [ip copy];
+        _port = port;
+        _username = [username copy];
+        _password = nil;
+        _secret = nil;
+        _sshCredentialReference = [credentialReference copy] ?: @"";
+        _sshHostKeySHA256 = [hostKeySHA256 copy];
+    }
+    return self;
+}
+
 - (BOOL)isEqual:(id)object {
     if (![object isKindOfClass:[MTSocksProxySettings class]]) {
         return false;
@@ -327,15 +354,33 @@ static NSData *base64_decode(NSString *str) {
     if ((other->_secret != nil) != (_secret != nil) || (_secret != nil && ![_secret isEqual:other->_secret])) {
         return false;
     }
+    if (_sshCredentialReference != other->_sshCredentialReference && ![_sshCredentialReference isEqual:other->_sshCredentialReference]) {
+        return false;
+    }
+    if (_sshHostKeySHA256 != other->_sshHostKeySHA256 && ![_sshHostKeySHA256 isEqual:other->_sshHostKeySHA256]) {
+        return false;
+    }
     if (other->_webProxy != _webProxy) {
+        return false;
+    }
+    if ((other->_webSocketPath != nil) != (_webSocketPath != nil) || (_webSocketPath != nil && ![_webSocketPath isEqual:other->_webSocketPath])) {
+        return false;
+    }
+    if ((other->_webSocketToken != nil) != (_webSocketToken != nil) || (_webSocketToken != nil && ![_webSocketToken isEqual:other->_webSocketToken])) {
         return false;
     }
     return true;
 }
 
 - (NSString *)description {
+    if (_sshCredentialReference != nil) {
+        return [NSString stringWithFormat:@"%@:%d+ssh", _ip, (int)_port];
+    }
     if (_webProxy) {
         return [NSString stringWithFormat:@"%@:%d+web", _ip, (int)_port];
+    }
+    if (_webSocketPath != nil || _webSocketToken != nil) {
+        return [NSString stringWithFormat:@"%@:%d+websocket(%@)+<redacted>", _ip, (int)_port, _webSocketPath];
     }
     return [NSString stringWithFormat:@"%@:%d+%@+%@+%@", _ip, (int)_port, _username, _password, [_secret description]];
 }

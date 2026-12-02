@@ -166,6 +166,6 @@ final class SettingsModelTests: XCTestCase {
         let sections = settingsSections(f).map(\.section)
         XCTAssertEqual(sections, [.edit, .phone, .myProfile, .shortcuts, .advanced, .payment, .extra, .support])
         XCTAssertEqual(self.rows(f, in: .myProfile), [.myProfile])
-        XCTAssertEqual(self.rows(f, in: .support), [.askQuestion, .faq, .features])
+        XCTAssertEqual(self.rows(f, in: .support), [.askQuestion, .faq, .features, .aboutApp])
     }
 }

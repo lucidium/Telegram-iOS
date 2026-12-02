@@ -2055,6 +2055,7 @@ ios_application(
     ],
     resources = [
         ":LaunchScreen",
+        "//third-party/libssh2:libssh2-LICENSE.txt",
         #":DefaultAppIcon",
     ] + ([":WidgetRuntimeExtension_ExtensionPoint"] if telegram_has_widget_runtime_extension else []),
     frameworks = [

@@ -14,8 +14,15 @@ private final class ProxyServerItemContext {
     var value: ProxyServerStatus = .checking
     
     init(queue: Queue, context: MTContext, datacenterId: Int, server: ProxyServerSettings, updated: @escaping (ProxyServerStatus) -> Void) {
+        let settings: MTSocksProxySettings
+        if case let .ssh(profile) = server.connection {
+            // Live connection issues also control autorotation.
+            settings = MTSSHProfileSettings(server: server, profile: profile, reportsConnectionIssues: false)
+        } else {
+            settings = server.mtProxySettings
+        }
         self.disposable = (Signal<ProxyServerStatus, NoError> { subscriber in
-            let disposable = MTProxyConnectivity.pingProxy(with: context, datacenterId: datacenterId, settings: server.mtProxySettings).start(next: { next in
+            let disposable = MTProxyConnectivity.pingProxy(with: context, datacenterId: datacenterId, settings: settings).start(next: { next in
                 if let next = next as? MTProxyConnectivityStatus {
                     if !next.reachable {
                         subscriber.putNext(.notAvailable)

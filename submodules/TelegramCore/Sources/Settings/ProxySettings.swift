@@ -5,8 +5,39 @@ import MtProtoKit
 import WebProxyTransport
 
 public func updateProxySettingsInteractively(accountManager: AccountManager<TelegramAccountManagerTypes>, _ f: @escaping (ProxySettings) -> ProxySettings) -> Signal<Bool, NoError> {
-    return accountManager.transaction { transaction -> Bool in
-        return updateProxySettingsInteractively(transaction: transaction, f)
+    return accountManager.transaction { transaction -> (Bool, Bool) in
+        var needsCleanup = false
+        let changed = updateProxySettingsInteractively(transaction: transaction) { previous in
+            let updated = f(previous)
+            needsCleanup = previous != updated && previous.servers.contains(where: { $0.isSSH })
+            return updated
+        }
+        return (changed, needsCleanup)
+    }
+    |> mapToSignal { changed, needsCleanup -> Signal<Bool, NoError> in
+        guard needsCleanup else { return .single(changed) }
+        return reconcileSSHProxyCredentials(accountManager: accountManager) |> map { changed }
+    }
+}
+
+public func reconcileSSHProxyCredentials(accountManager: AccountManager<TelegramAccountManagerTypes>) -> Signal<Void, NoError> {
+    return accountManager.transaction { transaction in
+        if let entry = transaction.getSharedData(SharedDataKeys.proxySettings) {
+            if let settings = entry.get(ProxySettings.self) { SSHProxyCredentials.reconcile(settings) }
+        } else {
+            SSHProxyCredentials.reconcile(.defaultSettings)
+        }
+    }
+}
+
+final class MTSSHProfileSettings: MTSocksProxySettings {
+    let server: ProxyServerSettings
+    let reportsConnectionIssues: Bool
+
+    init(server: ProxyServerSettings, profile: SSHProxyProfile, reportsConnectionIssues: Bool = true) {
+        self.server = server
+        self.reportsConnectionIssues = reportsConnectionIssues
+        super.init(ip: SSHProxyProfile.canonicalHost(server.host) ?? "", port: UInt16(exactly: server.port) ?? 0, sshUsername: profile.username, credentialReference: profile.credentialReference, hostKeySHA256: profile.hostKeySHA256)
     }
 }
 
@@ -21,10 +52,14 @@ extension ProxyServerSettings {
 
     var mtProxySettings: MTSocksProxySettings {
         switch self.connection {
+            case let .ssh(profile):
+                return MTSSHProfileSettings(server: self, profile: profile)
             case let .socks5(username, password):
                 return MTSocksProxySettings(ip: self.host, port: UInt16(clamping: self.port), username: username, password: password, secret: nil)
             case let .mtp(secret):
                 return MTSocksProxySettings(ip: self.host, port: UInt16(clamping: self.port), username: nil, password: nil, secret: secret)
+            case let .webSocketRelay(path, token):
+                return MTSocksProxySettings(ip: self.host, port: UInt16(clamping: self.port), webSocketPath: path, webSocketToken: token)
             case let .web(secret, _):
                 return MTSocksProxySettings(ip: WebProxyConfiguration.canonicalHost(self.host) ?? self.host, port: WebProxyConfiguration.port, username: nil, password: nil, secret: secret, webProxy: true)
         }
