@@ -345,8 +345,6 @@ private func proxySettingsControllerEntries(theme: PresentationTheme, strings: P
                     }
                     displayStatus = DisplayProxyServerStatus(activity: false, text: text, textActive: true)
             }
-        } else if server.isSSH {
-            displayStatus = DisplayProxyServerStatus(activity: false, text: "SSH, " + strings.SocksProxySetup_ProxyStatusNotTested, textActive: false)
         } else if case .web = server.connection {
             // ProxyServersStatuses never pings WEB servers, so consulting `status` here
             // would leave the row reading "checking..." forever. Composed the same way as the

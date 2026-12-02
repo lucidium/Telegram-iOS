@@ -613,8 +613,8 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
             #if canImport(SSHProxy)
             if !isAppExtension {
                 context.makeSshTcpConnectionInterface = { settings, delegate, queue in
-                    guard let server = (settings as? MTSSHProfileSettings)?.server,
-                          case let .ssh(profile) = server.connection else { return nil }
+                    guard let settings = settings as? MTSSHProfileSettings,
+                          case let .ssh(profile) = settings.server.connection else { return nil }
                     var credentialIssue: SSHProxyIssue?
                     let connection = SSHProxyConnection(settings: settings, credentialProvider: { reference, passphrase in
                         let (data, phrase, status) = SSHProxyCredentials.credential(reference)
@@ -625,6 +625,7 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
                         passphrase.pointee = phrase as NSString?
                         return data
                     }, delegate: delegate, delegateQueue: queue)
+                    guard settings.reportsConnectionIssues else { return connection }
                     connection.statusChanged = { code in
                         let issue: SSHProxyIssue?
                         switch SSHProxyError(rawValue: code) {
@@ -635,7 +636,7 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
                         case .stream: issue = .telegram
                         default: issue = code == 0 ? nil : .unreachable
                         }
-                        SSHProxyCredentials.report(issue, server: server)
+                        SSHProxyCredentials.report(issue, server: settings.server)
                     }
                     return connection
                 }

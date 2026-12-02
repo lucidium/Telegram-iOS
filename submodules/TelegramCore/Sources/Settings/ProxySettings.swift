@@ -32,9 +32,11 @@ public func reconcileSSHProxyCredentials(accountManager: AccountManager<Telegram
 
 final class MTSSHProfileSettings: MTSocksProxySettings {
     let server: ProxyServerSettings
+    let reportsConnectionIssues: Bool
 
-    init(server: ProxyServerSettings, profile: SSHProxyProfile) {
+    init(server: ProxyServerSettings, profile: SSHProxyProfile, reportsConnectionIssues: Bool = true) {
         self.server = server
+        self.reportsConnectionIssues = reportsConnectionIssues
         super.init(ip: SSHProxyProfile.canonicalHost(server.host) ?? "", port: UInt16(exactly: server.port) ?? 0, sshUsername: profile.username, credentialReference: profile.credentialReference, hostKeySHA256: profile.hostKeySHA256)
     }
 }
